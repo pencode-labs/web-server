@@ -1,0 +1,2 @@
+globe.svg is the Microsoft Codicon "globe" from https://github.com/microsoft/vscode-codicons.
+Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
