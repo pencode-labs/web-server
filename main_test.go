@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,9 +24,13 @@ func TestStatusBarControlsProjectServer(t *testing.T) {
 	host, extension := net.Pipe()
 	defer host.Close()
 	done := make(chan error, 1)
+	opened := make(chan string, 2)
 	go func() {
 		defer extension.Close()
-		done <- serveExtension(extension, extension)
+		done <- serveExtension(extension, extension, func(address string) error {
+			opened <- address
+			return nil
+		})
 	}()
 	if err := host.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
@@ -97,10 +102,20 @@ func TestStatusBarControlsProjectServer(t *testing.T) {
 			t.Fatalf("unexpected pending action: %+v", pending)
 		}
 		running := result(id)
-		if _, err := strconv.ParseUint(running.Text, 10, 16); err != nil || running.Disabled || running.Color != runningColor || running.IconColor != runningColor {
+		port, colon := strings.CutPrefix(running.Text, ":")
+		if number, err := strconv.ParseUint(port, 10, 16); !colon || err != nil || number == 0 || running.Disabled || running.Color != runningColor || running.IconColor != runningColor {
 			t.Fatalf("unexpected running action: %+v", running)
 		}
-		return "127.0.0.1:" + running.Text
+		address := "127.0.0.1" + running.Text
+		select {
+		case url := <-opened:
+			if url != "http://"+address {
+				t.Fatalf("opened %q for server at %q", url, address)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("browser did not open")
+		}
+		return address
 	}
 
 	address := start(2)

@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,24 +30,25 @@ var idleAction = peb.Action{
 }
 
 type serverSession struct {
-	ctx       context.Context
-	publisher *peb.ActionPublisher
-	stop      context.CancelFunc
-	mu        sync.Mutex
+	ctx         context.Context
+	publisher   *peb.ActionPublisher
+	openBrowser func(string) error
+	stop        context.CancelFunc
+	mu          sync.Mutex
 }
 
 func main() {
-	if err := serveExtension(os.Stdin, os.Stdout); err != nil {
+	if err := serveExtension(os.Stdin, os.Stdout, openBrowser); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func serveExtension(input io.Reader, output io.Writer) error {
+func serveExtension(input io.Reader, output io.Writer, open func(string) error) error {
 	var session *serverSession
 	return peb.ServeExtension(input, output, peb.Contributions{Actions: []peb.Action{idleAction}}, peb.Handlers{
 		ActivateActions: func(ctx context.Context, publisher *peb.ActionPublisher) {
-			session = &serverSession{ctx: ctx, publisher: publisher}
+			session = &serverSession{ctx: ctx, publisher: publisher, openBrowser: open}
 		},
 		Action: func(action peb.ActionContext) error {
 			return session.toggle(action.ProjectPath)
@@ -121,15 +124,34 @@ func (s *serverSession) serve(ctx context.Context, project string) error {
 		return ctx.Err()
 	case <-pending.C:
 	}
+	address := "http://" + listener.Addr().String()
 	running := idleAction
-	running.Text = strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-	running.Tooltip = "Stop Web Server (http://" + listener.Addr().String() + ")"
+	running.Text = ":" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	running.Tooltip = "Stop Web Server (" + address + ")"
 	running.Color, running.IconColor = runningColor, runningColor
 	if err := s.publisher.Update(running); err != nil {
 		return err
 	}
+	go func() {
+		if ctx.Err() == nil {
+			if err := s.openBrowser(address); err != nil {
+				fmt.Fprintln(os.Stderr, "Web Server: could not open browser:", err)
+			}
+		}
+	}()
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+func openBrowser(address string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", address).Run()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Run()
+	default:
+		return exec.Command("xdg-open", address).Run()
+	}
 }
