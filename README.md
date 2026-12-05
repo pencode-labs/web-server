@@ -1,11 +1,13 @@
 # Web Server
 
-Open a project in Pencode and click **Web Server** in the status bar to serve
-the project's files over HTTP. The button shows **Listening..** during startup
-and the assigned port in green with a leading colon once the listener is ready.
-The workspace host opens the full URL in its default browser. The full URL is
-also available in the button's tooltip. Click the port to stop the server.
+Open a project in Pencode and right-click **Web Server** in the status bar.
+Check one or more IP addresses on the workspace host and select **Start Web
+Server**. The first left-click also opens the address picker when the project
+has no selection yet.
 
-Each project gets its own server on an automatically assigned port on
-`127.0.0.1` of the workspace host. Closing the project or disabling the
-extension stops its server.
+All selected addresses share one automatically assigned port. The status bar
+shows the port and lists every URL in its tooltip. The workspace host opens one
+URL in its default browser. Click the port to stop the server. Address changes
+made while the server is running apply the next time it starts, and the project
+keeps the selection until it closes. Closing the project or disabling the
+extension also stops its server.
