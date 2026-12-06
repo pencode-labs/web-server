@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -65,6 +66,18 @@ func TestStatusBarControlsProjectServer(t *testing.T) {
 	if err != nil || !contributions.ActionService || !slices.EqualFunc(contributions.Actions, []peb.Action{idleAction, bindingsAction}, peb.Action.Equal) {
 		t.Fatalf("invalid registration: %+v (%v)", contributions, err)
 	}
+	configure := func(id uint32, saved peb.SettingValues) {
+		t.Helper()
+		data, err := peb.EncodeSettingValues(nil, peb.ResolveSettings(contributions.Settings, saved))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(peb.SettingsRequest, id, data)
+		if frame := read(); frame.Kind != peb.SettingsResponse || frame.ID != id {
+			t.Fatalf("missing settings acknowledgement: %+v", frame)
+		}
+	}
+	configure(30, nil)
 	write(peb.ActionActivate, 0, nil)
 	click, err := peb.EncodeActionContext(nil, peb.ActionContext{ID: idleAction.ID, ProjectPath: project})
 	if err != nil {
@@ -264,12 +277,27 @@ func TestStatusBarControlsProjectServer(t *testing.T) {
 		assertClosed(endpoint)
 	}
 
+	fixed := peb.SettingValues{portModeID: json.RawMessage(`"fixed"`), fixedPortID: json.RawMessage(`65536`)}
+	configure(31, fixed)
+	write(peb.ActionInvoke, 32, click)
+	if frame := read(); frame.Kind != peb.Failure || frame.ID != 32 {
+		t.Fatalf("accepted out-of-range fixed port: %+v", frame)
+	}
+	reservation, err := net.Listen("tcp", net.JoinHostPort(addresses[0].String(), "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(reservation.Addr().(*net.TCPAddr).Port)
+	reservation.Close()
+	fixed[fixedPortID] = json.RawMessage(port)
+	configure(33, fixed)
 	endpoints = start(4, false)
-	if removed.IsValid() {
-		_, port, err := net.SplitHostPort(endpoints[0])
-		if err != nil {
-			t.Fatal(err)
+	for i, endpoint := range endpoints {
+		if want := net.JoinHostPort(addresses[i].String(), port); endpoint != want {
+			t.Fatalf("endpoint = %s, want %s", endpoint, want)
 		}
+	}
+	if removed.IsValid() {
 		assertClosed(net.JoinHostPort(removed.String(), port))
 	}
 	write(peb.Shutdown, 0, nil)

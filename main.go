@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +25,30 @@ import (
 const (
 	serverActionID = "web-server"
 	runningColor   = "#25864C"
+	portModeID     = "portMode"
+	fixedPortID    = "fixedPort"
 )
+
+var serverSettings = []peb.Setting{
+	{
+		ID:          portModeID,
+		Label:       "Port mode",
+		Description: "Choose whether Web Server uses a random or fixed port.",
+		Type:        peb.SettingString,
+		Default:     json.RawMessage(`"random"`),
+		Options: []peb.SettingOption{
+			{Value: "random", Label: "Random"},
+			{Value: "fixed", Label: "Fixed"},
+		},
+	},
+	{
+		ID:          fixedPortID,
+		Label:       "Fixed port",
+		Description: "Port used when Port mode is Fixed. Valid values are 1-65535.",
+		Type:        peb.SettingInteger,
+		Default:     json.RawMessage(`8080`),
+	},
+}
 
 var idleAction = peb.Action{
 	ID:       serverActionID,
@@ -39,9 +63,11 @@ type serverSession struct {
 	publisher   *peb.ActionPublisher
 	openBrowser func(string) error
 	stop        context.CancelFunc
+	portErr     error
 	available   []netip.Addr
 	selected    []netip.Addr
 	mu          sync.Mutex
+	port        uint16
 }
 
 func main() {
@@ -52,16 +78,37 @@ func main() {
 }
 
 func serveExtension(input io.Reader, output io.Writer, open func(string) error) error {
-	var session *serverSession
-	return peb.ServeExtension(input, output, peb.Contributions{Actions: []peb.Action{idleAction, bindingsAction}}, peb.Handlers{
+	session := &serverSession{openBrowser: open}
+	return peb.ServeExtension(input, output, peb.Contributions{Actions: []peb.Action{idleAction, bindingsAction}, Settings: serverSettings}, peb.Handlers{
+		Settings: func(values peb.SettingValues) error {
+			// Defer validation errors to Start so an invalid saved port can be corrected live.
+			session.port, session.portErr = configuredPort(values)
+			return nil
+		},
 		ActivateActions: func(ctx context.Context, publisher *peb.ActionPublisher) {
-			session = &serverSession{ctx: ctx, publisher: publisher, openBrowser: open}
+			session.ctx, session.publisher = ctx, publisher
 		},
-		Action: func(action peb.ActionContext) error {
-			return session.action(action)
-		},
-		UIEvent: func(event peb.UIEvent) error { return session.menuEvent(event) },
+		Action:  session.action,
+		UIEvent: session.menuEvent,
 	})
+}
+
+func configuredPort(values peb.SettingValues) (uint16, error) {
+	mode, err := peb.DecodeSetting[string](values, portModeID)
+	if err != nil {
+		return 0, err
+	}
+	if mode == "random" {
+		return 0, nil
+	}
+	fixed, err := peb.DecodeSetting[int64](values, fixedPortID)
+	if err != nil {
+		return 0, err
+	}
+	if fixed < 1 || fixed > 65535 {
+		return 0, errors.New("fixed port must be between 1 and 65535")
+	}
+	return uint16(fixed), nil
 }
 
 func (s *serverSession) action(action peb.ActionContext) error {
@@ -80,11 +127,19 @@ func (s *serverSession) action(action peb.ActionContext) error {
 	if len(s.selected) == 0 {
 		return s.showBindings(action)
 	}
-	return s.start(action.ProjectPath)
+	return s.start(action.ProjectPath, false)
 }
 
-// start holds mu and captures the selection for this run.
-func (s *serverSession) start(project string) error {
+// start holds mu and captures the addresses and port for this run.
+func (s *serverSession) start(project string, fromMenu bool) error {
+	if s.portErr != nil {
+		return s.portErr
+	}
+	if fromMenu {
+		if err := s.publisher.CloseUI(bindingsMenuID); err != nil {
+			return err
+		}
+	}
 	pending := idleAction
 	pending.Text, pending.Tooltip, pending.Disabled = "Listening..", "Starting Web Server", true
 	if err := s.publisher.Update(pending); err != nil {
@@ -94,8 +149,9 @@ func (s *serverSession) start(project string) error {
 	s.stop = cancel
 	addresses := slices.Clone(s.selected)
 	slices.SortFunc(addresses, netip.Addr.Compare)
+	port := s.port
 	go func() {
-		if err := s.serve(ctx, project, addresses); err != nil && ctx.Err() == nil {
+		if err := s.serve(ctx, project, addresses, port); err != nil && ctx.Err() == nil {
 			fmt.Fprintln(os.Stderr, "Web Server:", err)
 		}
 		s.mu.Lock()
@@ -107,7 +163,7 @@ func (s *serverSession) start(project string) error {
 	return nil
 }
 
-func (s *serverSession) serve(ctx context.Context, project string, addresses []netip.Addr) error {
+func (s *serverSession) serve(ctx context.Context, project string, addresses []netip.Addr, port uint16) error {
 	// Let the workbench render the pending action even when binding is immediate.
 	pending := time.NewTimer(180 * time.Millisecond)
 	defer pending.Stop()
@@ -123,7 +179,6 @@ func (s *serverSession) serve(ctx context.Context, project string, addresses []n
 		}
 	}()
 	var config net.ListenConfig
-	port := uint16(0)
 	urls := make([]string, 0, len(addresses))
 	for _, ip := range addresses {
 		network := "tcp6"
@@ -135,7 +190,9 @@ func (s *serverSession) serve(ctx context.Context, project string, addresses []n
 			return err
 		}
 		listeners = append(listeners, listener)
-		port = uint16(listener.Addr().(*net.TCPAddr).Port)
+		if port == 0 {
+			port = uint16(listener.Addr().(*net.TCPAddr).Port)
+		}
 		host := netip.AddrPortFrom(ip, port).String()
 		urls = append(urls, "http://"+strings.Replace(host, "%", "%25", 1))
 	}

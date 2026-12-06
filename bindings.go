@@ -38,6 +38,22 @@ const bindingsCSS = `
 .binding input:checked { background: var(--vscode-button-background); border-color: var(--vscode-button-background); }
 .binding input:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .binding-note { color: var(--vscode-descriptionForeground); }
+.binding-start[role="menuitem"] {
+    display: block;
+    width: calc(100% - 20px);
+    min-height: 32px;
+    margin: 6px 10px;
+    padding: 6px 12px;
+    box-sizing: border-box;
+    border: 1px solid var(--vscode-button-border);
+    border-radius: 6px;
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+    text-align: center;
+    cursor: pointer;
+}
+.binding-start[role="menuitem"]:hover { background: var(--vscode-button-hoverBackground); }
+.binding-start[role="menuitem"]:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 `
 
 func localIPs() ([]netip.Addr, error) {
@@ -103,7 +119,7 @@ func (s *serverSession) showBindings(action peb.ActionContext) error {
 	case s.stop != nil:
 		markup.WriteString(`<p class="binding-note">Changes apply on the next start</p>`)
 	default:
-		markup.WriteString(`<button data-ref="start" type="button" role="menuitem">Start Web Server</button>`)
+		markup.WriteString(`<button class="binding-start" data-ref="start" type="button" role="menuitem">Start Web Server</button>`)
 		events = append(events, peb.EditorBinding{Ref: "start", Kind: "click"})
 	}
 	return s.publisher.Show(peb.UI{
@@ -142,10 +158,7 @@ func (s *serverSession) menuEvent(event peb.UIEvent) error {
 		if len(s.selected) == 0 {
 			return errors.New("select at least one listening address")
 		}
-		if err := s.publisher.CloseUI(bindingsMenuID); err != nil {
-			return err
-		}
-		return s.start(event.Context.ProjectPath)
+		return s.start(event.Context.ProjectPath, true)
 	}
 	return nil
 }
