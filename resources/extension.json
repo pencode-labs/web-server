@@ -1,7 +1,7 @@
 {
   "id": "web-server",
   "name": "Web Server",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "Pencode",
   "description": "Serve files from the current project over HTTP.",
   "entry": "bin/web-server"

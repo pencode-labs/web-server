@@ -210,6 +210,34 @@ func TestStatusBarControlsProjectServer(t *testing.T) {
 
 	endpoints := start(2, true)
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	t.Run("BrotliWASM", func(t *testing.T) {
+		// Brotli-compressed empty WebAssembly module.
+		const compressed = "\x8b\x03\x80\x00asm\x01\x00\x00\x00\x03"
+		if err := os.WriteFile(filepath.Join(project, "main.wasm.br"), []byte(compressed), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		base := "http://" + endpoints[0]
+		response, err := client.Get(base + "/main.wasm.br?v=1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusOK || string(data) != compressed {
+			t.Fatalf("unexpected WASM response: %d %x (%v)", response.StatusCode, data, err)
+		}
+		if response.Header.Get("Content-Type") != "application/wasm" || response.Header.Get("Content-Encoding") != "br" {
+			t.Fatalf("unexpected WASM headers: %v", response.Header)
+		}
+		missing, err := client.Get(base + "/missing.wasm.br")
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing.Body.Close()
+		if missing.StatusCode != http.StatusNotFound || missing.Header.Get("Content-Encoding") != "" {
+			t.Fatalf("unexpected missing WASM response: %d %v", missing.StatusCode, missing.Header)
+		}
+	})
 	for _, endpoint := range endpoints {
 		response, err := client.Get("http://" + endpoint)
 		if err != nil {

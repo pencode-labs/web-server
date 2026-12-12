@@ -205,6 +205,10 @@ func (s *serverSession) serve(ctx context.Context, project string, addresses []n
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
+			if strings.HasSuffix(r.URL.Path, ".wasm.br") {
+				w.Header().Set("Content-Type", "application/wasm")
+				w.Header().Set("Content-Encoding", "br")
+			}
 			files.ServeHTTP(w, r)
 		}),
 	}
