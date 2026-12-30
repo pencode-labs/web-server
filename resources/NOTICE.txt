@@ -1,2 +1,3 @@
 globe.svg is the Microsoft Codicon "globe" from https://github.com/microsoft/vscode-codicons.
+Pencode added a 0.3px outline to match the workbench icons.
 Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
