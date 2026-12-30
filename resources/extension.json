@@ -4,5 +4,6 @@
   "version": "0.1.4",
   "publisher": "Pencode",
   "description": "Serve files from the current project over HTTP.",
+  "icon": "resources/logo.svg",
   "entry": "bin/web-server"
 }

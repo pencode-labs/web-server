@@ -72,7 +72,7 @@ type serverSession struct {
 
 func main() {
 	if err := serveExtension(os.Stdin, os.Stdout, openBrowser); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, "[ERROR]", err)
 		os.Exit(1)
 	}
 }
@@ -152,7 +152,7 @@ func (s *serverSession) start(project string, fromMenu bool) error {
 	port := s.port
 	go func() {
 		if err := s.serve(ctx, project, addresses, port); err != nil && ctx.Err() == nil {
-			fmt.Fprintln(os.Stderr, "Web Server:", err)
+			fmt.Fprintln(os.Stderr, "[ERROR]", err)
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -230,7 +230,7 @@ func (s *serverSession) serve(ctx context.Context, project string, addresses []n
 	go func() {
 		if ctx.Err() == nil {
 			if err := s.openBrowser(urls[0]); err != nil {
-				fmt.Fprintln(os.Stderr, "Web Server: could not open browser:", err)
+				fmt.Fprintln(os.Stderr, "[WARN] Could not open browser:", err)
 			}
 		}
 	}()
