@@ -1,7 +1,7 @@
 {
   "id": "web-server",
   "name": "Web Server",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "Pencode",
   "description": "Serve files from the current project over HTTP.",
   "icon": "resources/logo.svg",
